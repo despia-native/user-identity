@@ -1,6 +1,6 @@
 {
   "name": "@despia/user-identity",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Resolves and persists app_user_id for Despia apps. You plug the value into RevenueCat, OneSignal, your backend, etc.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -33,7 +33,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/despia-native/user-identity.git"
+    "url": "git+https://github.com/despia-native/user-identity.git"
   },
   "homepage": "https://github.com/despia-native/user-identity#readme",
   "bugs": {
@@ -49,8 +49,8 @@
     "despia-native": ">=1.0.0"
   },
   "devDependencies": {
-    "despia-native": "^1.0.0",
-    "tsup": "^8.0.0",
-    "typescript": "^5.3.0"
+    "despia-native": "1.0.0",
+    "tsup": "8.0.0",
+    "typescript": "5.3.0"
   }
 }

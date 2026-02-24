@@ -1,18 +1,18 @@
 # @despia/user-identity
 
-**The main way to handle user sessions in Despia apps.** Resolves and persists a stable `app_user_id` that you plug into RevenueCat, OneSignal, your backend, and any other service.
-
 [Repository](https://github.com/despia-native/user-identity)
 
 ---
 
-## Quick setup checklist
+## What this package is
 
-1. Install: `npm install @despia/user-identity despia-native` (or pnpm/yarn)
-2. At app entry (before paywall, push, or any user feature): call `await userIdentity()`
-3. If `result` is not null: sync `appUserId` to RevenueCat (`external_id`), OneSignal, and your backend
-4. Add a "Restore purchases" button that calls `restore()` and syncs the returned `appUserId`
-5. If you have login: after backend returns `appUserId`, call `setAppUserId(appUserId)`
+**@despia/user-identity** is the standard way to get and persist a single, stable user ID (`app_user_id`) in Despia native apps (iOS and Android). It does **only** the following:
+
+1. **Resolves** who the user is by reading (in order): the device’s stored identity (iCloud/Android backup), then purchase history (RevenueCat), then a new install ID.
+2. **Persists** that ID in the device vault so it survives app restarts and reinstalls (when backup is used).
+3. **Returns** that ID to you so you can pass it to RevenueCat, OneSignal, your backend, and any other service.
+
+This package **does not** register users with your backend, sync to OneSignal, or call RevenueCat. It only gives you the `app_user_id`; you send it to your backend and other services yourself. It **does not** require users to sign in; it works without accounts or passwords.
 
 ---
 
@@ -46,55 +46,162 @@ You get a stable `app_user_id` without forcing users to create an account. They 
 
 ## Install
 
+Install the package and the Despia native SDK (required):
+
 ```bash
+# npm
 npm install @despia/user-identity despia-native
+
+# pnpm
+pnpm add @despia/user-identity despia-native
+
+# yarn
+yarn add @despia/user-identity despia-native
 ```
 
-Requires `despia-native` (peer dependency). Uses the same SDK instance as your app - no duplicate Despia runtime and no duplicate React. This package does not bundle `despia-native`; the app supplies it.
+You must have `despia-native` in your app; this package uses it and does not bundle it (no duplicate React or Despia instance).
 
 ---
 
-## Usage
+## Detailed step-by-step instructions
+
+Follow these steps in order. Do not show paywalls, push registration, or any user-specific UI until identity is ready.
+
+### Step 1: Resolve identity at app entry
+
+**Where:** The first place your app runs (e.g. root layout, `App.tsx`, or main entry before any route that needs the user).
+
+**What to do:**
+
+1. Import the package and `despia-native`:
+   ```ts
+   import despia from 'despia-native';
+   import { userIdentity, isDespia, getPlatform } from '@despia/user-identity';
+   ```
+
+2. Call `userIdentity()` once and await it. This reads the vault and/or purchase history and returns the user ID (or creates a new one).
+   ```ts
+   const result = await userIdentity();
+   ```
+
+3. Check the result:
+   - If `result === null`: the app is running on **web** (not in Despia). Use your own web identity (session, cookies, etc.) and skip the steps below for native.
+   - If `result` is an object: you are in the **Despia native app**. Continue.
+
+4. From `result` you get: `appUserId`, `installId`, `source`, `aliases`. Use `appUserId` everywhere you need a user identifier (RevenueCat, OneSignal, backend). The `source` tells you where the ID came from: `'vault'` (restored from backup), `'restore'` (from purchase history), or `'new'` (first install).
+
+### Step 2: Send the ID to your backend (do not block the UI)
+
+**Important:** Do **not** `await` the backend call. If you await it, a slow or cold-starting backend can block your app for minutes. Fire the request and forget.
+
+1. Call your register endpoint with the identity payload. Example:
+   ```ts
+   if (result) {
+     const { appUserId, installId, source } = result;
+     const platform = getPlatform(); // 'ios' | 'android' | null
+     fetch('https://your-api.com/api/user/register', {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({
+         appUserId,
+         deviceId: installId,
+         source,
+         platform: platform ?? 'unknown',
+         timestamp: new Date().toISOString(),
+       }),
+     }).catch(() => {}); // fire-and-forget; do not await
+   }
+   ```
+
+2. Your backend should upsert a user by `app_user_id` and link the device. The user can use the app immediately; the backend just needs to receive the data eventually.
+
+### Step 3: Sync the ID to RevenueCat and OneSignal
+
+Use the same `appUserId` so purchases and push are tied to one user.
+
+1. **RevenueCat:** Whenever you open a paywall or set the user in RevenueCat, pass `appUserId` as the `external_id`. Example:
+   ```ts
+   despia(`revenuecat://launchPaywall?external_id=${appUserId}&offering=default`);
+   ```
+   If you do not pass this `external_id`, restore-from-purchases and identity recovery will not work correctly.
+
+2. **OneSignal:** Set the external user ID so push is linked to this user. Example (also fire-and-forget; do not block):
+   ```ts
+   despia(`setonesignalplayerid://?user_id=${appUserId}`);
+   ```
+
+### Step 4: Add a "Restore purchases" button
+
+App Store and Play Store require a way to restore purchases. Add a button (e.g. on Settings or the paywall) that:
+
+1. Calls `restore()` from this package:
+   ```ts
+   import { restore } from '@despia/user-identity';
+   const restored = await restore();
+   ```
+
+2. If `restored` is not null, you get `restored.appUserId`. Sync it to OneSignal and your backend (again, fire-and-forget). If `restored` is null, no purchase with an `externalUserId` was found; show a message like "No purchases found."
+
+### Step 5: If you have login, wire it to identity
+
+When the user signs in, your backend returns the canonical `app_user_id` (CLAIM or RECOVER). Persist it with this package so future launches use it:
+
+1. After a successful login response that includes `appUserId`:
+   ```ts
+   import { setAppUserId } from '@despia/user-identity';
+   await setAppUserId(appUserIdFromBackend);
+   ```
+
+2. Then sync that ID to OneSignal and your backend as in Steps 2 and 3.
+
+---
+
+## Usage (full example)
 
 ```ts
 import despia from 'despia-native';
-import { userIdentity, restore, isDespia } from '@despia/user-identity';
+import { userIdentity, restore, isDespia, getPlatform } from '@despia/user-identity';
 
-// At app launch - call this before paywall, push, or any user-dependent feature
+// At app entry - before any paywall, push, or user-specific feature
 const result = await userIdentity();
 
-// On web (browser), result is null. On native Despia app, you get the identity.
 if (result) {
   const { appUserId, installId, source, aliases } = result;
-  // source: 'vault' (restored from iCloud/backup) | 'restore' (from purchase history) | 'new' (first install)
 
-  // Use appUserId everywhere you need a user identifier.
-  // Do NOT await backend register or OneSignal: fire-and-forget so app load is not blocked (cold start, network).
+  // Sync to services (fire-and-forget; do not await)
   despia(`revenuecat://launchPaywall?external_id=${appUserId}&offering=default`);
   despia(`setonesignalplayerid://?user_id=${appUserId}`);
   fetch('/api/user/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ appUserId, deviceId: installId, source, platform: 'ios', timestamp: new Date().toISOString() })
-  }).catch(() => {}); // fire-and-forget
+    body: JSON.stringify({
+      appUserId,
+      deviceId: installId,
+      source,
+      platform: getPlatform() ?? 'unknown',
+      timestamp: new Date().toISOString(),
+    }),
+  }).catch(() => {});
 } else {
-  // Web or non-Despia: use your own web identity (e.g. session, localStorage)
+  // Web: use your own identity (session, etc.)
 }
 
-// Restore purchases button (required by App Store / Play Store) - e.g. in Settings
+// Restore purchases button (e.g. in Settings)
 async function onRestorePurchases() {
   const restored = await restore();
   if (restored) {
     const { appUserId } = restored;
     despia(`setonesignalplayerid://?user_id=${appUserId}`);
-    fetch('/api/user/register', { method: 'POST', body: JSON.stringify({ appUserId, source: 'restore_button', ... }) }).catch(() => {});
-  } else {
-    // No purchases found, or not in Despia
+    fetch('/api/user/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appUserId, source: 'restore_button', timestamp: new Date().toISOString() }),
+    }).catch(() => {});
   }
 }
 ```
 
-**Do not block app load on backend or OneSignal.** `userIdentity()` returns as soon as the local vault and purchase history are read. Backend registration and OneSignal sync can take time (cold start, network). Call them without `await` so the app shows immediately; the backend only needs to know about the user eventually.
+**Do not block app load on backend or OneSignal.** Call `userIdentity()` and then fire registration and OneSignal in the background without awaiting them.
 
 ---
 
@@ -421,7 +528,19 @@ await linkAlias('old_install_id');
 - **Web (browser)**: `await userIdentity()` returns `null`. The package does nothing. Use your own web identity (session, cookies, etc.).
 - **Check before use**: Always check `if (result)` or `if (isDespia())` before syncing to RevenueCat, OneSignal, or backend.
 
-**Platform detection** (see [Despia User Agent](https://setup.despia.com/llms.txt)): `isDespia()` checks `navigator.userAgent` for `"despia"`. `getPlatform()` returns `'ios'`, `'android'`, or `null` (e.g. show RevenueCat in Despia, Stripe on web).
+**Platform detection:** Despia sets the user agent so you can detect native runtime and platform. Official guide: [User Agent](https://setup.despia.com/native-features/user-agent) (no package required; use `navigator.userAgent.toLowerCase().includes('despia')` and check for `iphone`/`ipad`/`android`). When you use this package, use its helpers instead of reimplementing:
+
+```ts
+import { isDespia, getPlatform } from '@despia/user-identity';
+
+const inDespia = isDespia();           // same as userAgent.includes('despia')
+const platform = getPlatform();       // 'ios' | 'android' | null (iphone/ipad vs android)
+const isDespiaIOS = inDespia && platform === 'ios';
+const isDespiaAndroid = inDespia && platform === 'android';
+// e.g. show RevenueCat in Despia, Stripe on web
+```
+
+Same behavior as the official doc: `isDespia()` checks for `"despia"`; `getPlatform()` returns `'ios'` (iphone/ipad) or `'android'`.
 
 ---
 
@@ -443,6 +562,7 @@ await linkAlias('old_install_id');
 
 | Issue | Likely cause |
 |-------|---------------|
+| `getPlatform` is undefined / not in package | Use `@despia/user-identity@1.0.1` or later. Import: `import { getPlatform } from '@despia/user-identity'`. Do not use a custom detectPlatform helper. |
 | `userIdentity()` returns null | Running in browser, not Despia native app. Use `isDespia()` to check. |
 | `restore()` returns null | No purchases, or purchases weren’t made with `external_id` (RevenueCat). Always pass `app_user_id` as `external_id` when launching paywalls. |
 | User “lost” after reinstall | iCloud/Android backup may not have synced yet, or backup was disabled. Restore purchases can still recover if they had a purchase with `externalUserId`. |
