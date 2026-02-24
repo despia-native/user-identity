@@ -5,16 +5,6 @@ const VAULT_KEY = 'app_user_id';
 const ALIASES_KEY = 'app_user_id_aliases';
 const IDENTITY_LOCKED_KEY = 'identity_locked';
 
-/** Timeout for native bridge calls so the app never hangs with no callback. */
-const NATIVE_TIMEOUT_MS = 8000;
-
-function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
-}
-
 interface PurchaseRecord {
   externalUserId?: string;
   isActive?: boolean;
@@ -24,11 +14,7 @@ interface PurchaseRecord {
 async function readVault(): Promise<string | null> {
   try {
     const despia = getDespia();
-    const data = await withTimeout(
-      despia(`readvault://?key=${VAULT_KEY}`, [VAULT_KEY]),
-      NATIVE_TIMEOUT_MS,
-      {} as Record<string, unknown>
-    );
+    const data = await despia(`readvault://?key=${VAULT_KEY}`, [VAULT_KEY]);
     const value = data?.[VAULT_KEY];
     return typeof value === 'string' ? value : null;
   } catch {
@@ -39,11 +25,7 @@ async function readVault(): Promise<string | null> {
 async function writeVault(appUserId: string): Promise<void> {
   try {
     const despia = getDespia();
-    await withTimeout(
-      despia(`setvault://?key=${VAULT_KEY}&value=${encodeURIComponent(appUserId)}&locked=false`),
-      NATIVE_TIMEOUT_MS,
-      undefined
-    );
+    await despia(`setvault://?key=${VAULT_KEY}&value=${encodeURIComponent(appUserId)}&locked=false`);
   } catch {
     /* continue */
   }
@@ -52,11 +34,7 @@ async function writeVault(appUserId: string): Promise<void> {
 async function readAliases(): Promise<string[]> {
   try {
     const despia = getDespia();
-    const data = await withTimeout(
-      despia(`readvault://?key=${ALIASES_KEY}`, [ALIASES_KEY]),
-      NATIVE_TIMEOUT_MS,
-      {} as Record<string, unknown>
-    );
+    const data = await despia(`readvault://?key=${ALIASES_KEY}`, [ALIASES_KEY]);
     const raw = data?.[ALIASES_KEY];
     if (typeof raw !== 'string') return [];
     const parsed = JSON.parse(raw) as unknown;
@@ -70,11 +48,7 @@ async function writeAliases(aliases: string[]): Promise<void> {
   try {
     const despia = getDespia();
     const value = encodeURIComponent(JSON.stringify(aliases));
-    await withTimeout(
-      despia(`setvault://?key=${ALIASES_KEY}&value=${value}&locked=false`),
-      NATIVE_TIMEOUT_MS,
-      undefined
-    );
+    await despia(`setvault://?key=${ALIASES_KEY}&value=${value}&locked=false`);
   } catch {
     /* continue */
   }
@@ -83,11 +57,7 @@ async function writeAliases(aliases: string[]): Promise<void> {
 async function lockIdentity(): Promise<void> {
   try {
     const despia = getDespia();
-    await withTimeout(
-      despia(`setvault://?key=${IDENTITY_LOCKED_KEY}&value=true&locked=false`),
-      NATIVE_TIMEOUT_MS,
-      undefined
-    );
+    await despia(`setvault://?key=${IDENTITY_LOCKED_KEY}&value=true&locked=false`);
   } catch {
     /* continue */
   }
@@ -96,11 +66,7 @@ async function lockIdentity(): Promise<void> {
 async function getPurchaseHistory(): Promise<PurchaseRecord[]> {
   try {
     const despia = getDespia();
-    const data = await withTimeout(
-      despia('getpurchasehistory://', ['restoredData']),
-      NATIVE_TIMEOUT_MS,
-      {} as Record<string, unknown>
-    );
+    const data = await despia('getpurchasehistory://', ['restoredData']);
     const restored = data?.restoredData;
     return Array.isArray(restored) ? restored : [];
   } catch {
@@ -161,57 +127,41 @@ export async function getAppUserId(): Promise<IdentityResult | null> {
   if (!isDespia()) return null;
 
   const despia = getDespia();
-  let installId: string = getInstallIdSync() ?? '';
-  if (!installId) {
-    const uuidResult = await withTimeout(
-      despia('get-uuid://', ['uuid']),
-      NATIVE_TIMEOUT_MS,
-      {} as Record<string, unknown>
-    );
-    installId = (uuidResult?.uuid as string) ?? `unknown-${Date.now()}`;
-  }
-  let appUserId: string | null = null;
-  let source: IdentitySource = 'new';
+  const syncInstallId = getInstallIdSync();
+  const installIdPromise: Promise<string> =
+    syncInstallId != null
+      ? Promise.resolve(syncInstallId)
+      : despia('get-uuid://', ['uuid']).then((r) => (r?.uuid as string) ?? `unknown-${Date.now()}`);
 
-  // 1. Vault first (highest priority — iCloud/Android backup)
-  try {
-    const vaultId = await readVault();
-    if (vaultId) {
-      appUserId = vaultId;
-      source = 'vault';
-    }
-  } catch {
-    /* continue */
-  }
+  // Fetch all three in parallel (faster) — resolution order below is unchanged for accuracy
+  const [vaultId, purchases, installId] = await Promise.all([
+    readVault(),
+    getPurchaseHistory(),
+    installIdPromise,
+  ]);
 
-  // 2. If nothing in vault: restore from purchase history
+  // Same priority as before: vault wins, then restore from purchases, then install ID (highly accurate)
+  let appUserId: string | null = vaultId ?? null;
+  let source: IdentitySource = appUserId ? 'vault' : 'new';
   if (!appUserId) {
-    try {
-      const purchases = await getPurchaseHistory();
-      const recoveredId = recoverFromPurchases(purchases);
-      if (recoveredId) {
-        appUserId = recoveredId;
-        source = 'restore';
+    const recoveredId = recoverFromPurchases(purchases);
+    if (recoveredId) {
+      appUserId = recoveredId;
+      source = 'restore';
+      try {
         await lockIdentity();
+      } catch {
+        /* continue */
       }
-    } catch {
-      /* continue */
     }
   }
-
-  // 3. Install ID fallback
   if (!appUserId) {
     appUserId = installId;
     source = 'new';
   }
 
-  try {
-    await writeVault(appUserId);
-  } catch {
-    /* continue */
-  }
-
-  const aliases = await readAliases();
+  // Persist and read aliases in parallel
+  const [, aliases] = await Promise.all([writeVault(appUserId), readAliases()]);
   return { appUserId, installId, source, aliases };
 }
 
@@ -252,16 +202,8 @@ export async function restore(): Promise<{ appUserId: string; aliases: string[] 
     const purchases = await getPurchaseHistory();
     const recoveredId = recoverFromPurchases(purchases);
     if (!recoveredId) return null;
-    await withTimeout(
-      despia(`setvault://?key=${VAULT_KEY}&value=${encodeURIComponent(recoveredId)}&locked=false`),
-      NATIVE_TIMEOUT_MS,
-      undefined
-    );
-    await withTimeout(
-      despia(`setvault://?key=${IDENTITY_LOCKED_KEY}&value=true&locked=false`),
-      NATIVE_TIMEOUT_MS,
-      undefined
-    );
+    await despia(`setvault://?key=${VAULT_KEY}&value=${encodeURIComponent(recoveredId)}&locked=false`);
+    await despia(`setvault://?key=${IDENTITY_LOCKED_KEY}&value=true&locked=false`);
 
     return { appUserId: recoveredId, aliases: await readAliases() };
   } catch {
