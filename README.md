@@ -68,14 +68,15 @@ if (result) {
   const { appUserId, installId, source, aliases } = result;
   // source: 'vault' (restored from iCloud/backup) | 'restore' (from purchase history) | 'new' (first install)
 
-  // Use appUserId everywhere you need a user identifier:
-  despia(`revenuecat://launchPaywall?external_id=${appUserId}&offering=default`); // RevenueCat needs external_id = app_user_id
+  // Use appUserId everywhere you need a user identifier.
+  // Do NOT await backend register or OneSignal: fire-and-forget so app load is not blocked (cold start, network).
+  despia(`revenuecat://launchPaywall?external_id=${appUserId}&offering=default`);
   despia(`setonesignalplayerid://?user_id=${appUserId}`);
-  await fetch('/api/user/register', {
+  fetch('/api/user/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ appUserId, deviceId: installId, source, platform: 'ios', timestamp: new Date().toISOString() })
-  });
+  }).catch(() => {}); // fire-and-forget
 } else {
   // Web or non-Despia: use your own web identity (e.g. session, localStorage)
 }
@@ -86,12 +87,14 @@ async function onRestorePurchases() {
   if (restored) {
     const { appUserId } = restored;
     despia(`setonesignalplayerid://?user_id=${appUserId}`);
-    await fetch('/api/user/register', { method: 'POST', body: JSON.stringify({ appUserId, source: 'restore_button', ... }) });
+    fetch('/api/user/register', { method: 'POST', body: JSON.stringify({ appUserId, source: 'restore_button', ... }) }).catch(() => {});
   } else {
     // No purchases found, or not in Despia
   }
 }
 ```
+
+**Do not block app load on backend or OneSignal.** `userIdentity()` returns as soon as the local vault and purchase history are read. Backend registration and OneSignal sync can take time (cold start, network). Call them without `await` so the app shows immediately; the backend only needs to know about the user eventually.
 
 ---
 
@@ -384,6 +387,17 @@ CREATE TABLE accounts (
 
 Register endpoint: upsert into `users` and `user_devices` on each POST. Login endpoint: look up account, return `app_user_id` (CLAIM or RECOVER).
 
+### 3. RevenueCat webhook (grant access on purchase)
+
+This package does not call RevenueCat; it only gives you `app_user_id`. To grant access when a user pays, use a **RevenueCat webhook** on your backend.
+
+1. In RevenueCat, set the webhook URL to your backend (e.g. `https://your-api.com/webhooks/revenuecat`).
+2. RevenueCat sends events (e.g. `INITIAL_PURCHASE`, `RENEWAL`) with `app_user_id` (RevenueCat calls it `app_user_id` or the external ID you set).
+3. Your backend finds the user by `app_user_id` and updates subscription status (e.g. set `subscription_status = 'active'`).
+4. The app can then poll your backend or use your own logic to show premium content. Do not grant access only from the client; the webhook is the source of truth.
+
+Relevant for this package: the webhook payload’s user identifier is the same `app_user_id` you get from `userIdentity()` and pass as `external_id` to RevenueCat. Use it to match events to your `users` table. See [RevenueCat webhooks](https://www.revenuecat.com/docs/webhooks) for payload shape and setup.
+
 ---
 
 ## Main ID + aliases
@@ -406,6 +420,8 @@ await linkAlias('old_install_id');
 - **Native Despia app** (iOS/Android): `await userIdentity()` returns `{ appUserId, installId, source, aliases }`. Use it.
 - **Web (browser)**: `await userIdentity()` returns `null`. The package does nothing. Use your own web identity (session, cookies, etc.).
 - **Check before use**: Always check `if (result)` or `if (isDespia())` before syncing to RevenueCat, OneSignal, or backend.
+
+**Platform detection** (see [Despia User Agent](https://setup.despia.com/llms.txt)): `isDespia()` checks `navigator.userAgent` for `"despia"`. `getPlatform()` returns `'ios'`, `'android'`, or `null` (e.g. show RevenueCat in Despia, Stripe on web).
 
 ---
 
@@ -497,6 +513,12 @@ Links an alternate ID to this user. Persists to vault. No return value. Skips if
 
 ---
 
+### `getPlatform()`
+
+**Returns:** `'ios' | 'android' | null` - platform when in Despia (based on user agent: iphone/ipad vs android). `null` on web or unknown.
+
+---
+
 ## API summary
 
 | Function | Returns |
@@ -506,3 +528,4 @@ Links an alternate ID to this user. Persists to vault. No return value. Skips if
 | `setAppUserId(id)` | `void` |
 | `linkAlias(id)` | `void` |
 | `isDespia()` | `boolean` |
+| `getPlatform()` | `'ios' \| 'android' \| null` |

@@ -5,5 +5,5 @@
  */
 
 export type { IdentityResult, IdentitySource } from './types';
-export { isDespia } from './despia';
+export { isDespia, getPlatform } from './despia';
 export { getAppUserId as userIdentity, getAppUserId, setAppUserId, linkAlias, restore } from './identity';
