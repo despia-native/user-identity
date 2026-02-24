@@ -8,7 +8,7 @@
 
 **@despia/user-identity** is the standard way to get and persist a single, stable user ID (`app_user_id`) in Despia native apps (iOS and Android). It does **only** the following:
 
-1. **Resolves** who the user is by reading (in order): the device’s stored identity (iCloud/Android backup), then purchase history (RevenueCat), then a new install ID.
+1. **Resolves** who the user is: **vault first** (device’s stored identity — iCloud/Android backup). If nothing in the vault, then restore from purchase history (RevenueCat), then fall back to a new install ID.
 2. **Persists** that ID in the device vault so it survives app restarts and reinstalls (when backup is used).
 3. **Returns** that ID to you so you can pass it to RevenueCat, OneSignal, your backend, and any other service.
 
@@ -237,7 +237,7 @@ This section documents all identity flows end-to-end for integration, audits, an
 
 ### Flow 1: Identity resolution (every app launch)
 
-`userIdentity()` runs this logic in order:
+**Vault first (highest priority).** We only restore from purchases or use install ID when the vault is empty. `userIdentity()` runs this logic in order:
 
 ```mermaid
 flowchart TD

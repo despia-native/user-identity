@@ -1,6 +1,6 @@
 {
   "name": "@despia/user-identity",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Resolves and persists app_user_id for Despia apps. You plug the value into RevenueCat, OneSignal, your backend, etc.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",

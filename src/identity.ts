@@ -137,7 +137,7 @@ function recoverFromPurchases(purchases: PurchaseRecord[]): string | null {
 
 /**
  * Resolve user identity.
- * Priority: Storage Vault → Purchase History (RevenueCat) → Install ID.
+ * Priority: (1) Storage Vault first — if nothing in vault, (2) restore from purchase history, (3) then install ID.
  * Persists to vault. You plug the returned appUserId into RevenueCat, OneSignal, your backend, etc.
  */
 /** Get install ID: window.uuid (before despia loads) > despia.uuid > get-uuid (slow). */
@@ -173,7 +173,7 @@ export async function getAppUserId(): Promise<IdentityResult | null> {
   let appUserId: string | null = null;
   let source: IdentitySource = 'new';
 
-  // 1. Storage Vault
+  // 1. Vault first (highest priority — iCloud/Android backup)
   try {
     const vaultId = await readVault();
     if (vaultId) {
@@ -184,7 +184,7 @@ export async function getAppUserId(): Promise<IdentityResult | null> {
     /* continue */
   }
 
-  // 2. Restore from purchase history (default for all IDs)
+  // 2. If nothing in vault: restore from purchase history
   if (!appUserId) {
     try {
       const purchases = await getPurchaseHistory();
