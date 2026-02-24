@@ -29,6 +29,7 @@
     "app-user-id"
   ],
   "author": "Despia",
+  "repository": "github:despia-native/user-identity",
   "license": "MIT",
   "peerDependencies": {
     "despia-native": ">=1.0.0"
