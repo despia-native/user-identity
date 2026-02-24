@@ -8,7 +8,7 @@
 
 ## Quick setup checklist
 
-1. Install: `npm install @despia/user-identity despia-native`
+1. Install: `npm install @despia/user-identity despia-native` (or pnpm/yarn)
 2. At app entry (before paywall, push, or any user feature): call `await userIdentity()`
 3. If `result` is not null: sync `appUserId` to RevenueCat (`external_id`), OneSignal, and your backend
 4. Add a "Restore purchases" button that calls `restore()` and syncs the returned `appUserId`
@@ -50,7 +50,7 @@ You get a stable `app_user_id` without forcing users to create an account. They 
 npm install @despia/user-identity despia-native
 ```
 
-Requires `despia-native` (peer dependency). Uses the same SDK instance as your app - no duplicate Despia runtime.
+Requires `despia-native` (peer dependency). Uses the same SDK instance as your app - no duplicate Despia runtime and no duplicate React. This package does not bundle `despia-native`; the app supplies it.
 
 ---
 

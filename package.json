@@ -17,8 +17,9 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
-    "dev": "tsup src/index.ts --format cjs,esm --dts --watch"
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "despia",
@@ -29,8 +30,21 @@
     "app-user-id"
   ],
   "author": "Despia",
-  "repository": "github:despia-native/user-identity",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/despia-native/user-identity.git"
+  },
+  "homepage": "https://github.com/despia-native/user-identity#readme",
+  "bugs": {
+    "url": "https://github.com/despia-native/user-identity/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "peerDependencies": {
     "despia-native": ">=1.0.0"
   },
