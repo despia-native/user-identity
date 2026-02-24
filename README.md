@@ -563,6 +563,8 @@ Same behavior as the official doc: `isDespia()` checks for `"despia"`; `getPlatf
 | Issue | Likely cause |
 |-------|---------------|
 | `getPlatform` is undefined / not in package | Use `@despia/user-identity@1.0.1` or later. Import: `import { getPlatform } from '@despia/user-identity'`. Do not use a custom detectPlatform helper. |
+| Calls seem to hang / no callback in native | All native bridge calls have an 8s timeout; the function will resolve with a fallback so the app never gets stuck. Install ID uses `window.uuid` first (set by native before any package loads), then `despia.uuid`, then the async get-uuid call only if needed. |
+| Getting `$RCAnonymous` instead of real ID | Recovery from purchase history prefers non–RevenueCat-anonymous `externalUserId` (ignores `$RCAnonymous` when a real ID exists). Ensure paywalls are launched with your `app_user_id` as `external_id` so RevenueCat stores it. |
 | `userIdentity()` returns null | Running in browser, not Despia native app. Use `isDespia()` to check. |
 | `restore()` returns null | No purchases, or purchases weren’t made with `external_id` (RevenueCat). Always pass `app_user_id` as `external_id` when launching paywalls. |
 | User “lost” after reinstall | iCloud/Android backup may not have synced yet, or backup was disabled. Restore purchases can still recover if they had a purchase with `externalUserId`. |
