@@ -1,0 +1,41 @@
+{
+  "name": "@despia/user-identity",
+  "version": "1.0.0",
+  "description": "Resolves and persists app_user_id for Despia apps. You plug the value into RevenueCat, OneSignal, your backend, etc.",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
+    "dev": "tsup src/index.ts --format cjs,esm --dts --watch"
+  },
+  "keywords": [
+    "despia",
+    "identity",
+    "user",
+    "revenuecat",
+    "onesignal",
+    "app-user-id"
+  ],
+  "author": "Despia",
+  "license": "MIT",
+  "peerDependencies": {
+    "despia-native": ">=1.0.0"
+  },
+  "devDependencies": {
+    "despia-native": "^1.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.3.0"
+  }
+}
