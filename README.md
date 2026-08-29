@@ -1,5 +1,11 @@
 # @despia/user-identity
 
+> ### Retired
+>
+> This repository is retired and read-only. It is not part of **Despia Convert** or **DSX Native**, and it is not a recommended dependency for new or existing projects.
+>
+> The installation and usage instructions below are kept for reference only. See [docs.despia.com](https://docs.despia.com) for current, supported Despia functionality.
+
 [Repository](https://github.com/despia-native/user-identity)
 
 ---
